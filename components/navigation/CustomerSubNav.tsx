@@ -28,7 +28,7 @@ export function CustomerSubNav() {
             key={tab.href}
             href={tab.href}
             className={`btn btn-sm ${isActive ? "btn-primary" : "btn-secondary"}`}
-            style={{ gap: 6, whitespace: "nowrap" }}
+            style={{ gap: 6, whiteSpace: "nowrap" }}
           >
             <Icon size={14} />
             {tab.label}

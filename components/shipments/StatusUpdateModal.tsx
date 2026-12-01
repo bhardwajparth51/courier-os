@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ShipmentStatus } from "@prisma/client";
 import { X, Check, Loader2 } from "lucide-react";
 
@@ -13,25 +13,39 @@ interface StatusUpdateModalProps {
 }
 
 const ALL_STATUSES: { value: ShipmentStatus; label: string }[] = [
-  { value: "BOOKED",           label: "Booked" },
-  { value: "AWAITING_PICKUP",  label: "Awaiting Pickup" },
-  { value: "COLLECTED",        label: "Collected at Branch" },
-  { value: "ORIGIN_HUB",       label: "Origin Hub Arrival" },
-  { value: "REGIONAL_HUB",     label: "Regional Transit Hub" },
-  { value: "SORTING_CENTER",   label: "Sorting Center Dispatched" },
-  { value: "DESTINATION_HUB",  label: "Destination City Hub" },
+  { value: "BOOKED", label: "Booked" },
+  { value: "AWAITING_PICKUP", label: "Awaiting Pickup" },
+  { value: "COLLECTED", label: "Collected at Branch" },
+  { value: "ORIGIN_HUB", label: "Origin Hub Arrival" },
+  { value: "REGIONAL_HUB", label: "Regional Transit Hub" },
+  { value: "SORTING_CENTER", label: "Sorting Center Dispatched" },
+  { value: "DESTINATION_HUB", label: "Destination City Hub" },
   { value: "OUT_FOR_DELIVERY", label: "Out for Delivery" },
-  { value: "DELIVERED",        label: "Delivered" },
-  { value: "RTO",              label: "Return to Origin (RTO)" },
-  { value: "CANCELLED",        label: "Cancelled" },
+  { value: "DELIVERED", label: "Delivered" },
+  { value: "RTO", label: "Return to Origin (RTO)" },
+  { value: "CANCELLED", label: "Cancelled" },
 ];
 
-export function StatusUpdateModal({ shipmentId, awbNumber, currentStatus, onClose, onSuccess }: StatusUpdateModalProps) {
+export function StatusUpdateModal({
+  shipmentId,
+  awbNumber,
+  currentStatus,
+  onClose,
+  onSuccess,
+}: StatusUpdateModalProps) {
   const [status, setStatus] = useState<ShipmentStatus>(currentStatus);
   const [location, setLocation] = useState("");
   const [description, setDescription] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,47 +72,75 @@ export function StatusUpdateModal({ shipmentId, awbNumber, currentStatus, onClos
   };
 
   return (
-    <div style={{
-      position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", backdropFilter: "blur(3px)",
-      zIndex: 90, display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
-    }}>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="status-update-dialog-title"
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.5)",
+        backdropFilter: "blur(3px)",
+        zIndex: 90,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
       <div className="card" style={{ width: "100%", maxWidth: 440, padding: 0, overflow: "hidden" }}>
         {/* Header */}
         <div style={{ padding: "16px 20px", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div>
-            <h3 style={{ fontSize: 15, fontWeight: 700 }}>Update Tracking Status</h3>
+            <h2 id="status-update-dialog-title" style={{ fontSize: 15, fontWeight: 700 }}>
+              Update Tracking Status
+            </h2>
             <p style={{ fontSize: 11.5, color: "var(--text-muted)" }}>AWB: {awbNumber}</p>
           </div>
-          <button type="button" onClick={onClose} className="btn btn-ghost btn-sm" style={{ padding: 4 }}>
-            <X size={18} />
+          <button
+            type="button"
+            aria-label="Close status update modal"
+            onClick={onClose}
+            className="btn btn-ghost btn-sm"
+            style={{ padding: 4 }}
+          >
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
         {/* Form */}
         <form onSubmit={handleSubmit} style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14 }}>
           {error && (
-            <div style={{ padding: "8px 12px", borderRadius: 6, background: "#FEE2E2", color: "#DC2626", fontSize: 12 }}>
+            <div role="alert" style={{ padding: "8px 12px", borderRadius: 6, background: "#FEE2E2", color: "#991B1B", fontSize: 12 }}>
               {error}
             </div>
           )}
 
           <div className="form-group">
-            <label className="label">New Operational Status</label>
+            <label className="label" htmlFor="status-select">
+              New Operational Status
+            </label>
             <select
+              id="status-select"
               className="select"
               value={status}
               onChange={(e) => setStatus(e.target.value as ShipmentStatus)}
               required
             >
               {ALL_STATUSES.map((s) => (
-                <option key={s.value} value={s.value}>{s.label}</option>
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
               ))}
             </select>
           </div>
 
           <div className="form-group">
-            <label className="label">Current Location / Hub</label>
+            <label className="label" htmlFor="status-location">
+              Current Location / Hub
+            </label>
             <input
+              id="status-location"
               type="text"
               className="input"
               placeholder="e.g. Pune Central Sorting Hub"
@@ -108,8 +150,11 @@ export function StatusUpdateModal({ shipmentId, awbNumber, currentStatus, onClos
           </div>
 
           <div className="form-group">
-            <label className="label">Remarks / Description</label>
+            <label className="label" htmlFor="status-description">
+              Remarks / Description
+            </label>
             <input
+              id="status-description"
               type="text"
               className="input"
               placeholder="e.g. Package scanned & dispatched via vehicle MH-12-AB-1234"
@@ -119,9 +164,11 @@ export function StatusUpdateModal({ shipmentId, awbNumber, currentStatus, onClos
           </div>
 
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 10 }}>
-            <button type="button" onClick={onClose} className="btn btn-ghost">Cancel</button>
+            <button type="button" onClick={onClose} className="btn btn-ghost">
+              Cancel
+            </button>
             <button type="submit" disabled={loading} className="btn btn-primary" style={{ gap: 6 }}>
-              {loading ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+              {loading ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
               Save Status Update
             </button>
           </div>

@@ -136,7 +136,10 @@ export default function NotificationBell() {
         {/* Bell Button */}
         <button
           ref={buttonRef}
+          type="button"
           onClick={togglePopover}
+          aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
+          aria-expanded={open}
           style={{
             position: "relative",
             width: 38,
@@ -153,7 +156,7 @@ export default function NotificationBell() {
           }}
           title="Notifications"
         >
-          <Bell size={18} color="var(--text-secondary)" strokeWidth={1.8} />
+          <Bell size={18} color="var(--text-secondary)" strokeWidth={1.8} aria-hidden="true" />
           {unreadCount > 0 && (
             <span style={{
               position: "absolute",

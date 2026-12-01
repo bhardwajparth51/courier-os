@@ -19,9 +19,9 @@ export default async function CustomerLayout({
         userName={session.user.name}
         userEmail={session.user.email}
       />
-      <div className="main-content">
+      <main id="main-content" className="main-content">
         {children}
-      </div>
+      </main>
     </div>
   );
 }

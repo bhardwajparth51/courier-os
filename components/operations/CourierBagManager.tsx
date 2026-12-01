@@ -256,7 +256,7 @@ export function CourierBagManager({ initialBags }: Props) {
                       value={sealNumberInput}
                       onChange={(e) => setSealNumberInput(e.target.value)}
                     />
-                    <button type="button" onClick={handleSealAndLockBag} className="btn btn-primary" style={{ gap: 6, whitespace: "nowrap" }}>
+                    <button type="button" onClick={handleSealAndLockBag} className="btn btn-primary" style={{ gap: 6, whiteSpace: "nowrap" }}>
                       <Lock size={14} /> Seal & Lock Bag
                     </button>
                   </div>

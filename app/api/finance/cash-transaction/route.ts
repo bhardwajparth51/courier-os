@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { FinanceService } from "@/lib/services/finance.service";
+import { requirePermission } from "@/lib/auth-guard";
 
 // POST /api/finance/cash-transaction — Record income or expense cashbook entry
 export async function POST(req: Request) {
   try {
-    const session = await auth();
-    const body = await req.json();
+    const guard = await requirePermission("finance", "write");
+    if (!guard.ok) return guard.response;
 
+    const body = await req.json();
     const { sessionId, type, category, amount, paymentMode, description } = body;
 
     const tx = await FinanceService.addCashTransaction(
@@ -18,12 +19,13 @@ export async function POST(req: Request) {
         amount: Number(amount) || 0,
         paymentMode: paymentMode || "CASH",
         description: description || `${type} Entry`,
-        createdBy: session?.user?.name || "Counter Operator 1",
+        createdBy: guard.session.user.name || guard.session.user.email || "Operator",
       }
     );
 
     return NextResponse.json({ success: true, transaction: tx }, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to log transaction" }, { status: 400 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to log transaction";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

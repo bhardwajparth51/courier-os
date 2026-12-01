@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { PickupService } from "@/lib/services/pickup.service";
+import { requireAnyPermission } from "@/lib/auth-guard";
 
 // PATCH /api/pickups/[id]/assign — Assign staff to pickup
 export async function PATCH(
@@ -8,8 +8,11 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const guard = await requireAnyPermission([
+      { module: "dispatch", action: "write" },
+      { module: "bookings", action: "write" },
+    ]);
+    if (!guard.ok) return guard.response;
 
     const { id } = await params;
     const body = await req.json();
@@ -17,11 +20,12 @@ export async function PATCH(
     const pickup = await PickupService.assignEmployee(
       id,
       body.employeeId,
-      session.user.name || "Manager"
+      guard.session.user.name || guard.session.user.email || "Manager"
     );
 
     return NextResponse.json({ success: true, pickup });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to assign pickup";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

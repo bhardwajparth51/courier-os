@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { CustomerService } from "@/lib/services/customer.service";
+import { requirePermission } from "@/lib/auth-guard";
 
 // POST /api/customers/[id]/communications
 export async function POST(
@@ -8,19 +8,20 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const guard = await requirePermission("customers", "write");
+    if (!guard.ok) return guard.response;
 
     const { id } = await params;
     const body = await req.json();
 
     const comm = await CustomerService.addCommunication(id, {
       ...body,
-      loggedBy: session.user.name || "Staff Operator",
+      loggedBy: guard.session.user.name || guard.session.user.email || "Staff Operator",
     });
 
     return NextResponse.json({ communication: comm }, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to log communication";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

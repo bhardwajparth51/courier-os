@@ -344,7 +344,7 @@ export function CustomerBentoDashboard({
             borderTop: "1px solid var(--border)",
             display: "flex",
             alignItems: "center",
-            justify: "space-between",
+            justifyContent: "space-between",
             fontSize: 12,
             color: "var(--text-muted)",
           }}>

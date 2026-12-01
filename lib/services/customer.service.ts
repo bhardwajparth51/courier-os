@@ -133,7 +133,7 @@ export class CustomerService {
       customerCode: customer.customerCode || "CUST-2026-9821",
       name: customer.companyName || customer.user?.name || "Parth Enterprises",
       phone: customer.phone || phone,
-      email: customer.user?.email || customer.email || "",
+      email: customer.user?.email || "",
       companyName: customer.companyName || "Parth Logistics Pvt Ltd",
       gstNumber: customer.gstNumber || "27AAACP9821A1Z5",
       category: customer.category,
@@ -205,7 +205,7 @@ export class CustomerService {
       customerCode: c.customerCode || "CUST-2026-REG",
       name: c.user?.name || "Walk-in Customer",
       phone: c.phone || "N/A",
-      email: c.user?.email || c.email || "",
+      email: c.user?.email || "",
       companyName: c.companyName || "-",
       gstNumber: c.gstNumber || "-",
       category: c.category,
@@ -352,8 +352,8 @@ export class CustomerService {
     return prisma.$transaction(async (tx) => {
       // Re-link shipments
       await tx.shipment.updateMany({
-        where: { senderId: secondaryCustomerId },
-        data: { senderId: primaryCustomerId },
+        where: { customerId: secondaryCustomerId },
+        data: { customerId: primaryCustomerId },
       });
 
       // Re-link addresses

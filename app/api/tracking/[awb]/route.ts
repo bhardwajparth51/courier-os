@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-
 import { getDemoShipmentDetail } from "@/lib/demoData";
 
 // GET /api/tracking/[awb] — Public tracking route
 export async function GET(
-  req: Request,
+  _req: Request,
   { params }: { params: Promise<{ awb: string }> }
 ) {
   const { awb } = await params;
@@ -45,12 +44,18 @@ export async function GET(
     });
 
     if (!shipment) {
-      return NextResponse.json({ shipment: getDemoShipmentDetail(awb) });
+      if (process.env.ALLOW_DEMO_FALLBACK === "true") {
+        return NextResponse.json({ shipment: getDemoShipmentDetail(awb) });
+      }
+      return NextResponse.json({ error: "Shipment not found" }, { status: 404 });
     }
 
     return NextResponse.json({ shipment });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("API Error GET /api/tracking/[awb]:", error);
-    return NextResponse.json({ shipment: getDemoShipmentDetail(awb) });
+    if (process.env.ALLOW_DEMO_FALLBACK === "true") {
+      return NextResponse.json({ shipment: getDemoShipmentDetail(awb) });
+    }
+    return NextResponse.json({ error: "Failed to fetch tracking status" }, { status: 500 });
   }
 }

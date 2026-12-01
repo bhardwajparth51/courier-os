@@ -8,20 +8,36 @@ import {
 
 interface SystemHealthData {
   status: "healthy" | "degraded" | "error";
-  uptimeSeconds?: number;
-  environment?: string;
-  database?: {
-    status: string;
-    totalShipments: number;
-    totalCustomers: number;
-    totalPayments: number;
-    totalRevenue: number;
-    uncollectedCOD: number;
-    totalAuditLogs: number;
+  error?: string;
+  db?: {
+    ok: boolean;
+    latencyMs: number;
+    error?: string;
   };
-  metrics?: {
-    memoryUsageMB: number;
+  stats?: Record<string, number>;
+  activity?: {
+    shipmentsToday: number;
+    shipmentsWeek: number;
+    revenueToday: number;
+    revenueWeek: number;
+    pendingCODAmount: number;
+    pendingCODCount: number;
+    openCashSession: { openedAt: string } | null;
+    recentAuditLogs: Array<{
+      action: string;
+      entity: string;
+      userEmail?: string | null;
+      createdAt: string;
+    }>;
+  };
+  system?: {
     nodeVersion: string;
+    platform: string;
+    environment: string;
+    timezone: string;
+    uptime: number;
+    memoryMB: number;
+    memoryTotalMB: number;
   };
 }
 
@@ -47,8 +63,8 @@ export default function SystemHealthPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const f = (n: number) => (n ?? 0).toLocaleString("en-IN");
-  const fAmt = (n: number) => `₹${(n ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const f = (n?: number) => (n ?? 0).toLocaleString("en-IN");
+  const fAmt = (n?: number) => `₹${(n ?? 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const fUptime = (s: number) => {
     if (!s) return "0m";
     const h = Math.floor(s / 3600);
@@ -180,7 +196,7 @@ export default function SystemHealthPage() {
                         ["Platform",    data.system?.platform || "—"],
                         ["Environment", data.system?.environment || "—"],
                         ["Timezone",    data.system?.timezone || "—"],
-                        ["Uptime",      fUptime(data.system?.uptime)],
+                        ["Uptime",      fUptime(data.system?.uptime ?? 0)],
                       ].map(([label, value]) => (
                         <div key={label} style={{ display: "flex", justifyContent: "space-between", padding: "9px 18px", borderBottom: "1px solid var(--border-subtle)" }}>
                           <span style={{ fontSize: 13, color: "var(--text-muted)" }}>{label}</span>
@@ -213,13 +229,13 @@ export default function SystemHealthPage() {
               </div>
 
               {/* Recent Audit Activity */}
-              {data.activity?.recentAuditLogs?.length > 0 && (
+              {(data.activity?.recentAuditLogs?.length ?? 0) > 0 && (
                 <div style={card}>
                   <div style={{ padding: "13px 18px", borderBottom: "1px solid var(--border)" }}>
                     <span style={{ fontSize: 13.5, fontWeight: 700 }}>Recent Activity</span>
                     <span style={{ fontSize: 12, color: "var(--text-muted)", marginLeft: 8 }}>Last 10 changes</span>
                   </div>
-                  {data.activity.recentAuditLogs.map((log: any, i: number) => (
+                  {data.activity?.recentAuditLogs?.map((log: any, i: number) => (
                     <div key={i} style={{ display: "flex", alignItems: "center", gap: 14, padding: "10px 18px", borderBottom: "1px solid var(--border-subtle)", fontSize: 12.5 }}>
                       <span style={{
                         fontSize: 10.5, fontWeight: 700, padding: "2px 7px", borderRadius: 4,

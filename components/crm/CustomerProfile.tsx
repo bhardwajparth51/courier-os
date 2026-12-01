@@ -131,7 +131,7 @@ export function CustomerProfile({ customer, ledgerData }: CustomerProfileProps) 
             type="button"
             onClick={() => setActiveTab(tab.id)}
             className={`btn btn-sm ${activeTab === tab.id ? "btn-primary" : "btn-secondary"}`}
-            style={{ whitespace: "nowrap", fontSize: 12 }}
+            style={{ whiteSpace: "nowrap", fontSize: 12 }}
           >
             {tab.label}
           </button>

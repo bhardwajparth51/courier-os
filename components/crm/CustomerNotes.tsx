@@ -50,7 +50,7 @@ export function CustomerNotes({ customerId, initialNotes }: Props) {
             value={noteText}
             onChange={(e) => setNoteText(e.target.value)}
           />
-          <button type="submit" disabled={loading} className="btn btn-primary" style={{ gap: 6, whitespace: "nowrap" }}>
+          <button type="submit" disabled={loading} className="btn btn-primary" style={{ gap: 6, whiteSpace: "nowrap" }}>
             <Plus size={14} /> Add Note
           </button>
         </form>

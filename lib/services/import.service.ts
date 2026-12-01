@@ -47,19 +47,61 @@ export async function importCustomers(buffer: Buffer): Promise<ImportResult> {
     }
 
     try {
-      // Upsert by phone number
-      await prisma.customer.upsert({
+      const existingCustomer = await prisma.customer.findFirst({
         where: { phone },
-        update: { name, email, city, state },
-        create: {
-          name, phone, email, city, state,
-          customerCode: `CUS-${phone.slice(-6)}`,
-          category: "RETAIL",
-        },
+        select: { id: true, userId: true },
       });
+
+      if (existingCustomer) {
+        await prisma.user.update({
+          where: { id: existingCustomer.userId },
+          data: {
+            name,
+            ...(email ? { email } : {}),
+            phone,
+          },
+        });
+        await prisma.customer.update({
+          where: { id: existingCustomer.id },
+          data: {
+            ...(city ? { city } : {}),
+            ...(state ? { state } : {}),
+          },
+        });
+      } else {
+        const userEmail = email || `import-${phone.replace(/\D/g, "")}-${Date.now()}@courieros.local`;
+        const user = await prisma.user.upsert({
+          where: { email: userEmail },
+          update: { name, phone },
+          create: {
+            name,
+            email: userEmail,
+            phone,
+            role: "CUSTOMER",
+          },
+        });
+        await prisma.customer.upsert({
+          where: { userId: user.id },
+          update: {
+            phone,
+            ...(city ? { city } : {}),
+            ...(state ? { state } : {}),
+          },
+          create: {
+            userId: user.id,
+            phone,
+            city,
+            state,
+            customerCode: `CUS-${phone.slice(-6)}-${i}`,
+            category: "INDIVIDUAL",
+            source: "IMPORT",
+          },
+        });
+      }
       inserted++;
-    } catch (e: any) {
-      errors.push(`Row ${i + 2}: ${e.message}`);
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "Unknown import error";
+      errors.push(`Row ${i + 2}: ${message}`);
       skipped++;
     }
   }
@@ -80,9 +122,8 @@ export async function importEmployees(buffer: Buffer): Promise<ImportResult> {
   for (const [i, row] of rows.entries()) {
     const name        = String(row["Name"]        || "").trim();
     const email       = String(row["Email"]       || "").trim();
-    const phone       = String(row["Phone"]       || "").trim() || null;
-    const designation = String(row["Designation"] || "").trim() || null;
-    const salary      = parseFloat(String(row["Salary"] || "0")) || 0;
+    const phone       = String(row["Phone"]       || "").trim() || undefined;
+    const designation = String(row["Designation"] || "").trim() || "Franchise Staff";
 
     if (!name || !email) {
       errors.push(`Row ${i + 2}: Missing required Name or Email`);
@@ -96,7 +137,7 @@ export async function importEmployees(buffer: Buffer): Promise<ImportResult> {
         // Update existing employee record
         await prisma.employee.updateMany({
           where: { userId: existingUser.id },
-          data: { designation, salary, phone },
+          data: { designation, ...(phone ? { phone } : {}) },
         });
       } else {
         // Create user + employee
@@ -108,18 +149,24 @@ export async function importEmployees(buffer: Buffer): Promise<ImportResult> {
           },
         });
         const count = await prisma.employee.count();
+        const branch = await prisma.branch.findFirst();
+        if (!branch) {
+          throw new Error("No branch configured for employee import");
+        }
         await prisma.employee.create({
           data: {
             userId: user.id,
             staffId: `EMP${String(count + 1).padStart(4, "0")}`,
-            designation, salary, phone,
-            branchId: (await prisma.branch.findFirst())?.id ?? "default",
+            designation,
+            phone,
+            branchId: branch.id,
           },
         });
       }
       inserted++;
-    } catch (e: any) {
-      errors.push(`Row ${i + 2}: ${e.message}`);
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : "Unknown import error";
+      errors.push(`Row ${i + 2}: ${message}`);
       skipped++;
     }
   }

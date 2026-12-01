@@ -5,11 +5,11 @@
    PREMIUM DESIGN SYSTEM TOKENS (Linear / Vercel Aesthetic)
 ───────────────────────────────────────────── */
 :root {
-  /* Brand */
-  --brand-red: #EA580C;
-  --brand-red-dark: #C2410C;
+  /* Brand (WCAG 2.1 AA contrast >= 4.5:1 with white and light surfaces) */
+  --brand-red: #C2410C;
+  --brand-red-dark: #9A3412;
   --brand-red-light: #FFF7ED;
-  --brand-red-muted: rgba(234, 88, 12, 0.08);
+  --brand-red-muted: rgba(194, 65, 12, 0.08);
 
   /* Surface & Backgrounds */
   --bg-app: #FAFAFA;
@@ -22,11 +22,11 @@
   --border: #E4E4E7;
   --border-strong: #D4D4D8;
 
-  /* Typography */
+  /* Typography (WCAG 2.1 AA contrast >= 4.5:1 on light surfaces) */
   --text-primary: #09090B;
-  --text-secondary: #52525B;
-  --text-muted: #71717A;
-  --text-subtle: #A1A1AA;
+  --text-secondary: #3F3F46;
+  --text-muted: #52525B;
+  --text-subtle: #52525B;
 
   /* Status Tokens */
   --status-green: #10B981;
@@ -423,10 +423,11 @@ body {
   background: white;
   color: var(--text-primary);
   font-size: 13px;
-  outline: none;
   transition: all 0.15s ease;
 }
-.input:focus {
+.input:focus-visible {
+  outline: 2px solid var(--brand-red);
+  outline-offset: 2px;
   border-color: var(--brand-red);
   box-shadow: 0 0 0 3px var(--brand-red-muted);
 }
@@ -438,12 +439,40 @@ body {
   background: white;
   color: var(--text-primary);
   font-size: 13px;
-  outline: none;
   cursor: pointer;
   transition: all 0.15s ease;
 }
-.select:focus {
+.select:focus-visible {
+  outline: 2px solid var(--brand-red);
+  outline-offset: 2px;
   border-color: var(--brand-red);
+}
+
+.btn:focus-visible,
+.nav-item:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--brand-red);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 200;
+  background: #09090B;
+  color: #FFFFFF;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip-link:focus {
+  left: 12px;
+  outline: 2px solid var(--brand-red);
+  outline-offset: 2px;
 }
 
 /* ─────────────────────────────────────────────

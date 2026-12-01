@@ -21,7 +21,7 @@ export default async function CustomerAddressesPage() {
         {customer ? (
           <AddressManager
             customerId={customer.id}
-            initialAddresses={JSON.parse(JSON.stringify(customer.customerAddresses))}
+            initialAddresses={JSON.parse(JSON.stringify(customer.savedAddresses))}
           />
         ) : (
           <div className="card" style={{ padding: 32, textAlign: "center" }}>

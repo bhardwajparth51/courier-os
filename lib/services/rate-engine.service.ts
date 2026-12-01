@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { DEFAULT_SURCHARGE_RATES, calculateVolumetricWeight } from "@/lib/pricing";
 
 // ─────────────────────────────────────────────
 // Types
@@ -9,6 +10,7 @@ export interface FreightQuote {
   destZone: string | null;
   serviceCode: string;
   weightGrams: number;
+  billableWeightGrams: number;
   baseFreight: number;
   fuelSurcharge: number;
   packagingAddOn: number;
@@ -28,16 +30,15 @@ export interface FreightQuote {
 async function getSurcharge() {
   let config = await prisma.surchargeConfig.findFirst();
   if (!config) {
-    // Create default surcharge config if none exists
     config = await prisma.surchargeConfig.create({
       data: {
-        fuelSurchargePct: 0,
-        odaChargeFlat: 0,
-        codChargePct: 1.0,
-        codChargeMin: 30,
-        insurancePct: 0.5,
-        insuranceMin: 50,
-        gstPct: 18,
+        fuelSurchargePct: DEFAULT_SURCHARGE_RATES.fuelSurchargePct,
+        odaChargeFlat: DEFAULT_SURCHARGE_RATES.odaChargeFlat,
+        codChargePct: DEFAULT_SURCHARGE_RATES.codChargePct,
+        codChargeMin: DEFAULT_SURCHARGE_RATES.codChargeMin,
+        insurancePct: DEFAULT_SURCHARGE_RATES.insurancePct,
+        insuranceMin: DEFAULT_SURCHARGE_RATES.insuranceMin,
+        gstPct: DEFAULT_SURCHARGE_RATES.gstPct,
       },
     });
   }
@@ -48,15 +49,17 @@ export async function getSurchargeConfig() {
   return getSurcharge();
 }
 
-export async function updateSurchargeConfig(data: Partial<{
-  fuelSurchargePct: number;
-  odaChargeFlat: number;
-  codChargePct: number;
-  codChargeMin: number;
-  insurancePct: number;
-  insuranceMin: number;
-  gstPct: number;
-}>) {
+export async function updateSurchargeConfig(
+  data: Partial<{
+    fuelSurchargePct: number;
+    odaChargeFlat: number;
+    codChargePct: number;
+    codChargeMin: number;
+    insurancePct: number;
+    insuranceMin: number;
+    gstPct: number;
+  }>
+) {
   const existing = await getSurcharge();
   return prisma.surchargeConfig.update({ where: { id: existing.id }, data });
 }
@@ -84,7 +87,6 @@ export async function createRateCard(data: { name: string; description?: string;
 }
 
 export async function activateRateCard(id: string) {
-  // Deactivate all first, then activate the selected one
   await prisma.rateCard.updateMany({ data: { isActive: false } });
   return prisma.rateCard.update({ where: { id }, data: { isActive: true } });
 }
@@ -114,7 +116,6 @@ export async function upsertSlab(data: {
   baseRate: number;
   additionalRate?: number;
 }) {
-  // Check for existing slab with same rateCardId + zoneId + serviceCode + minWeight
   const existing = await prisma.rateSlab.findFirst({
     where: {
       rateCardId: data.rateCardId,
@@ -127,7 +128,11 @@ export async function upsertSlab(data: {
   if (existing) {
     return prisma.rateSlab.update({
       where: { id: existing.id },
-      data: { baseRate: data.baseRate, additionalRate: data.additionalRate ?? 0, maxWeightGrams: data.maxWeightGrams },
+      data: {
+        baseRate: data.baseRate,
+        additionalRate: data.additionalRate ?? 0,
+        maxWeightGrams: data.maxWeightGrams,
+      },
     });
   }
 
@@ -142,9 +147,6 @@ export async function deleteSlab(id: string) {
 // RATE ENGINE — core calculation
 // ─────────────────────────────────────────────
 
-/**
- * Looks up which zone a pincode belongs to.
- */
 async function resolveZone(pincode: string) {
   const entry = await prisma.zonePincode.findUnique({
     where: { pincode },
@@ -153,12 +155,7 @@ async function resolveZone(pincode: string) {
   return entry?.zone ?? null;
 }
 
-/**
- * Finds the applicable rate slab for a given zone + service + weight.
- * Falls back to the heaviest slab if weight exceeds all slabs.
- */
 async function findSlab(rateCardId: string, zoneId: string, serviceCode: string, weightGrams: number) {
-  // Try exact range match
   const slab = await prisma.rateSlab.findFirst({
     where: {
       rateCardId,
@@ -172,7 +169,6 @@ async function findSlab(rateCardId: string, zoneId: string, serviceCode: string,
 
   if (slab) return { slab, overflow: 0 };
 
-  // Weight exceeds all slabs — use the highest slab + additionalRate for overflow
   const heaviest = await prisma.rateSlab.findFirst({
     where: { rateCardId, zoneId, serviceCode },
     orderBy: { maxWeightGrams: "desc" },
@@ -191,8 +187,11 @@ async function findSlab(rateCardId: string, zoneId: string, serviceCode: string,
 export async function calculateFreight(params: {
   originPincode: string;
   destPincode: string;
-  serviceCode: string;       // "EXPRESS" | "STANDARD" | "SURFACE" | "INTERNATIONAL"
+  serviceCode: string; // "EXPRESS" | "STANDARD" | "SURFACE" | "INTERNATIONAL"
   weightGrams: number;
+  length?: number;
+  width?: number;
+  height?: number;
   declaredValue?: number;
   codAmount?: number;
   packagingTypeId?: string;
@@ -200,10 +199,22 @@ export async function calculateFreight(params: {
   hasInsurance?: boolean;
 }): Promise<FreightQuote> {
   const {
-    originPincode, destPincode, serviceCode,
-    weightGrams, declaredValue = 0, codAmount = 0,
-    packagingTypeId, isODA = false, hasInsurance = false,
+    originPincode,
+    destPincode,
+    serviceCode,
+    weightGrams,
+    length = 0,
+    width = 0,
+    height = 0,
+    declaredValue = 0,
+    codAmount = 0,
+    packagingTypeId,
+    isODA = false,
+    hasInsurance = false,
   } = params;
+
+  const volumetricGrams = Math.round(calculateVolumetricWeight(length, width, height) * 1000);
+  const billableWeightGrams = Math.max(weightGrams, volumetricGrams);
 
   const [originZone, destZone, surcharge, rateCard] = await Promise.all([
     resolveZone(originPincode),
@@ -212,10 +223,9 @@ export async function calculateFreight(params: {
     getActiveRateCard(),
   ]);
 
-  // ── Base freight ──────────────────────────
   let baseFreight = 0;
   if (rateCard && destZone) {
-    const result = await findSlab(rateCard.id, destZone.id, serviceCode, weightGrams);
+    const result = await findSlab(rateCard.id, destZone.id, serviceCode, billableWeightGrams);
     if (result) {
       const { slab, overflow } = result;
       const extraSlabs = overflow > 0 ? Math.ceil(overflow / 500) : 0;
@@ -223,35 +233,25 @@ export async function calculateFreight(params: {
     }
   }
 
-  // Apply service type multiplier from config
   const serviceConfig = await prisma.serviceTypeConfig.findUnique({ where: { code: serviceCode } });
   if (serviceConfig && serviceConfig.multiplier !== 1.0) {
     baseFreight = baseFreight * serviceConfig.multiplier;
   }
 
-  // ── Packaging add-on ──────────────────────
   let packagingAddOn = 0;
   if (packagingTypeId) {
     const pkg = await prisma.packagingType.findUnique({ where: { id: packagingTypeId } });
     packagingAddOn = pkg?.priceAddOn ?? 0;
   }
 
-  // ── Fuel surcharge ────────────────────────
   const fuelSurcharge = baseFreight * (surcharge.fuelSurchargePct / 100);
-
-  // ── ODA charge ────────────────────────────
   const odaCharge = isODA ? surcharge.odaChargeFlat : 0;
 
-  // ── COD charge ────────────────────────────
   let codCharge = 0;
   if (codAmount > 0) {
-    codCharge = Math.max(
-      surcharge.codChargeMin,
-      codAmount * (surcharge.codChargePct / 100)
-    );
+    codCharge = Math.max(surcharge.codChargeMin, codAmount * (surcharge.codChargePct / 100));
   }
 
-  // ── Insurance ─────────────────────────────
   let insuranceCharge = 0;
   if (hasInsurance && declaredValue > 0) {
     insuranceCharge = Math.max(
@@ -260,7 +260,8 @@ export async function calculateFreight(params: {
     );
   }
 
-  const subtotal = baseFreight + fuelSurcharge + packagingAddOn + odaCharge + codCharge + insuranceCharge;
+  const subtotal =
+    baseFreight + fuelSurcharge + packagingAddOn + odaCharge + codCharge + insuranceCharge;
   const gst = subtotal * (surcharge.gstPct / 100);
   const total = subtotal + gst;
 
@@ -269,6 +270,7 @@ export async function calculateFreight(params: {
     destZone: destZone?.code ?? null,
     serviceCode,
     weightGrams,
+    billableWeightGrams,
     baseFreight: Math.round(baseFreight * 100) / 100,
     fuelSurcharge: Math.round(fuelSurcharge * 100) / 100,
     packagingAddOn,
@@ -279,12 +281,12 @@ export async function calculateFreight(params: {
     gst: Math.round(gst * 100) / 100,
     total: Math.round(total * 100) / 100,
     breakdown: {
-      "Base Freight":    Math.round(baseFreight * 100) / 100,
-      "Packaging":       packagingAddOn,
-      "Fuel Surcharge":  Math.round(fuelSurcharge * 100) / 100,
-      "ODA Charge":      odaCharge,
-      "COD Charge":      Math.round(codCharge * 100) / 100,
-      "Insurance":       Math.round(insuranceCharge * 100) / 100,
+      "Base Freight": Math.round(baseFreight * 100) / 100,
+      Packaging: packagingAddOn,
+      "Fuel Surcharge": Math.round(fuelSurcharge * 100) / 100,
+      "ODA Charge": odaCharge,
+      "COD Charge": Math.round(codCharge * 100) / 100,
+      Insurance: Math.round(insuranceCharge * 100) / 100,
       [`GST (${surcharge.gstPct}%)`]: Math.round(gst * 100) / 100,
     },
   };
@@ -295,7 +297,6 @@ export async function calculateFreight(params: {
 // ─────────────────────────────────────────────
 
 export async function seedDefaultRateCard() {
-  // Check if one already exists
   const existing = await prisma.rateCard.findFirst({ where: { name: "DTDC Standard 2026" } });
   if (existing) return { ok: true, rateCard: existing, message: "Already exists" };
 
@@ -306,14 +307,12 @@ export async function seedDefaultRateCard() {
     data: { name: "DTDC Standard 2026", description: "Default rate card for all zones", isActive: true },
   });
 
-  // Standard DTDC-style rates (₹) per zone per service for first 500g
-  // [zone code]: { STANDARD, EXPRESS, SURFACE }
   const baseRates: Record<string, Record<string, number>> = {
-    A: { STANDARD: 45,  EXPRESS: 80,  SURFACE: 30  },
-    B: { STANDARD: 60,  EXPRESS: 100, SURFACE: 40  },
-    C: { STANDARD: 80,  EXPRESS: 130, SURFACE: 55  },
-    D: { STANDARD: 100, EXPRESS: 160, SURFACE: 70  },
-    E: { STANDARD: 130, EXPRESS: 200, SURFACE: 90  },
+    A: { STANDARD: 45, EXPRESS: 80, SURFACE: 30 },
+    B: { STANDARD: 60, EXPRESS: 100, SURFACE: 40 },
+    C: { STANDARD: 80, EXPRESS: 130, SURFACE: 55 },
+    D: { STANDARD: 100, EXPRESS: 160, SURFACE: 70 },
+    E: { STANDARD: 130, EXPRESS: 200, SURFACE: 90 },
   };
 
   const additionalRates: Record<string, Record<string, number>> = {
@@ -326,8 +325,8 @@ export async function seedDefaultRateCard() {
 
   const services = ["STANDARD", "EXPRESS", "SURFACE"];
   const slabs = [
-    { min: 0,    max: 500 },
-    { min: 501,  max: 1000 },
+    { min: 0, max: 500 },
+    { min: 501, max: 1000 },
     { min: 1001, max: 2000 },
     { min: 2001, max: 5000 },
     { min: 5001, max: 10000 },

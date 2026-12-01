@@ -50,37 +50,49 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const reqEmail = (credentials.email as string).trim().toLowerCase();
         const reqPassword = credentials.password as string;
 
-        // 1. Try DB lookup first
+        // 1. Try DB lookup first; if a user record exists, strictly require bcrypt match.
+        let dbUserExists = false;
         try {
           const user = await prisma.user.findUnique({
             where: { email: reqEmail },
           });
 
-          if (user && user.password) {
-            const passwordMatch = await bcrypt.compare(reqPassword, user.password);
-            if (passwordMatch) {
-              return {
-                id: user.id,
-                email: user.email,
-                name: user.name,
-                role: user.role,
-                image: user.image,
-              };
+          if (user) {
+            dbUserExists = true;
+            if (!user.password) {
+              return null;
             }
+            const passwordMatch = await bcrypt.compare(reqPassword, user.password);
+            if (!passwordMatch) {
+              return null;
+            }
+            return {
+              id: user.id,
+              email: user.email,
+              name: user.name,
+              role: user.role,
+              image: user.image,
+            };
           }
         } catch (dbError) {
-          console.warn("[Auth] DB lookup failed, checking demo accounts fallback:", dbError);
+          console.warn("[Auth] DB lookup failed:", dbError);
         }
 
-        // 2. Demo account fallback (for static demo logins)
-        const demoUser = DEMO_USERS[reqEmail];
-        if (demoUser && demoUser.password === reqPassword) {
-          return {
-            id: demoUser.id,
-            email: demoUser.email,
-            name: demoUser.name,
-            role: demoUser.role,
-          };
+        if (dbUserExists) {
+          return null;
+        }
+
+        // 2. Demo account fallback strictly gated behind ALLOW_DEMO_AUTH=true
+        if (process.env.ALLOW_DEMO_AUTH === "true") {
+          const demoUser = DEMO_USERS[reqEmail];
+          if (demoUser && demoUser.password === reqPassword) {
+            return {
+              id: demoUser.id,
+              email: demoUser.email,
+              name: demoUser.name,
+              role: demoUser.role,
+            };
+          }
         }
 
         return null;
@@ -91,7 +103,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async jwt({ token, user }) {
       if (user) {
         token.role = (user as { role: Role }).role;
-        token.id = user.id;
+        token.id = user.id as string;
       }
       return token;
     },

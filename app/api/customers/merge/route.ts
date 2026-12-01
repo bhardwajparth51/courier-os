@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { CustomerService } from "@/lib/services/customer.service";
+import { requirePermission } from "@/lib/auth-guard";
 
 // POST /api/customers/merge — Merge duplicate accounts
 export async function POST(req: Request) {
   try {
-    const session = await auth();
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const guard = await requirePermission("customers", "write");
+    if (!guard.ok) return guard.response;
 
     const { primaryCustomerId, secondaryCustomerId } = await req.json();
     if (!primaryCustomerId || !secondaryCustomerId) {
@@ -15,7 +15,8 @@ export async function POST(req: Request) {
 
     const result = await CustomerService.mergeCustomers(primaryCustomerId, secondaryCustomerId);
     return NextResponse.json(result);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to merge customers";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/prisma";
-import { ShipmentStatus, ServiceType, ParcelType, PaymentMethod, PaymentStatus } from "@prisma/client";
-import { calculateShipmentPrice } from "@/lib/pricing";
+import { ShipmentStatus, ServiceType, ParcelType, PaymentMethod } from "@prisma/client";
+import { calculateShipmentPrice, DEFAULT_SURCHARGE_RATES } from "@/lib/pricing";
 import { notifyShipmentBooked } from "./notification.service";
-
+import { getSurchargeConfig } from "./rate-engine.service";
 
 // 10 Operational Journey Stages in sequence
 export const JOURNEY_STAGES: ShipmentStatus[] = [
@@ -32,7 +32,6 @@ const STAGE_LABELS: Record<ShipmentStatus, { location: string; description: stri
 };
 
 export class ShipmentService {
-
   // 1. Generate AWB Number
   static generateAWB(): string {
     const randomDigits = Math.floor(100000000 + Math.random() * 900000000).toString();
@@ -44,10 +43,18 @@ export class ShipmentService {
     const eta = new Date(fromDate);
     let daysToAdd = 3;
     switch (serviceType) {
-      case "EXPRESS": daysToAdd = 1; break;
-      case "STANDARD": daysToAdd = 3; break;
-      case "SURFACE": daysToAdd = 5; break;
-      case "INTERNATIONAL": daysToAdd = 10; break;
+      case "EXPRESS":
+        daysToAdd = 1;
+        break;
+      case "STANDARD":
+        daysToAdd = 3;
+        break;
+      case "SURFACE":
+        daysToAdd = 5;
+        break;
+      case "INTERNATIONAL":
+        daysToAdd = 10;
+        break;
     }
     eta.setDate(eta.getDate() + daysToAdd);
     return eta;
@@ -74,15 +81,17 @@ export class ShipmentService {
     height?: number;
     declaredValue?: number;
     hasInsurance?: boolean;
+    description?: string;
     serviceType: ServiceType;
     paymentMethod: PaymentMethod;
     codAmount?: number;
+    customerId?: string;
     performedBy?: string;
   }) {
     const awbNumber = this.generateAWB();
     const expectedDelivery = this.calculateETA(data.serviceType);
 
-    // Calculate Price
+    const surchargeConfig = await getSurchargeConfig().catch(() => null);
     const pricing = calculateShipmentPrice({
       weight: data.weight,
       length: data.length,
@@ -94,6 +103,17 @@ export class ShipmentService {
       declaredValue: data.declaredValue,
       paymentMethod: data.paymentMethod,
       codAmount: data.codAmount,
+      surcharges: surchargeConfig
+        ? {
+            fuelSurchargePct: surchargeConfig.fuelSurchargePct,
+            odaChargeFlat: surchargeConfig.odaChargeFlat,
+            codChargePct: surchargeConfig.codChargePct,
+            codChargeMin: surchargeConfig.codChargeMin,
+            insurancePct: surchargeConfig.insurancePct,
+            insuranceMin: surchargeConfig.insuranceMin,
+            gstPct: surchargeConfig.gstPct,
+          }
+        : DEFAULT_SURCHARGE_RATES,
     });
 
     // Find default branch or auto-create main branch if none exists
@@ -112,14 +132,18 @@ export class ShipmentService {
       });
     }
 
-
-    // Customer lookup or creation
-    let customer = await prisma.customer.findFirst({
-      where: { phone: data.senderPhone },
-    });
+    // Resolve customer: prefer server-verified customerId when supplied
+    let customer = data.customerId
+      ? await prisma.customer.findUnique({ where: { id: data.customerId } })
+      : null;
 
     if (!customer) {
-      // Create guest customer user account
+      customer = await prisma.customer.findFirst({
+        where: { phone: data.senderPhone },
+      });
+    }
+
+    if (!customer) {
       const guestUser = await prisma.user.create({
         data: {
           name: data.senderName,
@@ -140,14 +164,15 @@ export class ShipmentService {
       });
     }
 
-    // Execute atomic creation transaction
+    const resolvedCustomerId = customer.id;
+    const resolvedBranch = branch;
+
     const result = await prisma.$transaction(async (tx) => {
-      // Create Shipment
       const shipment = await tx.shipment.create({
         data: {
           awbNumber,
-          branchId: branch.id,
-          customerId: customer.id,
+          branchId: resolvedBranch.id,
+          customerId: resolvedCustomerId,
           senderName: data.senderName,
           senderPhone: data.senderPhone,
           senderAddress: data.senderAddress,
@@ -168,10 +193,11 @@ export class ShipmentService {
           declaredValue: data.declaredValue || 0,
           hasInsurance: data.hasInsurance || false,
           insuranceAmount: pricing.insuranceCharge,
+          description: data.description,
           serviceType: data.serviceType,
           status: "BOOKED",
           freightCharge: pricing.baseCharge + pricing.weightCharge + pricing.distanceCharge,
-          fuelSurcharge: Math.round(pricing.subtotal * 0.05),
+          fuelSurcharge: pricing.fuelSurcharge,
           insuranceCharge: pricing.insuranceCharge,
           codAmount: data.codAmount || 0,
           totalAmount: pricing.total,
@@ -180,18 +206,16 @@ export class ShipmentService {
         },
       });
 
-      // Create initial Tracking Event
       const trackingEvent = await tx.trackingEvent.create({
         data: {
           shipmentId: shipment.id,
           status: "BOOKED",
-          location: `${branch.name}, ${branch.city}`,
+          location: `${resolvedBranch.name}, ${resolvedBranch.city}`,
           description: STAGE_LABELS.BOOKED.description,
           updatedBy: data.performedBy || "Staff Operator",
         },
       });
 
-      // Create Payment Record
       const payment = await tx.payment.create({
         data: {
           shipmentId: shipment.id,
@@ -203,7 +227,6 @@ export class ShipmentService {
         },
       });
 
-      // Create COD Settlement entry if method is COD
       if (data.paymentMethod === "COD") {
         await tx.cODSettlement.create({
           data: {
@@ -214,7 +237,6 @@ export class ShipmentService {
         });
       }
 
-      // Create GST Tax Invoice
       const invoiceNumber = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
       const invoice = await tx.invoice.create({
         data: {
@@ -226,7 +248,6 @@ export class ShipmentService {
         },
       });
 
-      // Create Audit Log
       await tx.activityLog.create({
         data: {
           action: "SHIPMENT_CREATED",
@@ -246,18 +267,16 @@ export class ShipmentService {
       return { shipment, trackingEvent, payment, invoice };
     });
 
-    // Dispatch notification asynchronously
     notifyShipmentBooked({
       phone: data.senderPhone,
       awb: result.shipment.awbNumber,
       sender: result.shipment.senderName,
       receiver: result.shipment.receiverName,
       amount: String(result.shipment.totalAmount),
-    }).catch(err => console.error("[notifyShipmentBooked trigger error]", err));
+    }).catch((err) => console.error("[notifyShipmentBooked trigger error]", err));
 
     return result;
   }
-
 
   // 4. Update Status Workflow (Supports CUID id OR awbNumber)
   static async updateStatus(
@@ -297,7 +316,6 @@ export class ShipmentService {
         },
       });
 
-      // Update payment if delivered COD
       if (params.status === "DELIVERED" && shipment.paymentMethod === "COD") {
         await tx.payment.updateMany({
           where: { shipmentId: targetId },
@@ -305,7 +323,6 @@ export class ShipmentService {
         });
       }
 
-      // Log Activity
       await tx.activityLog.create({
         data: {
           action: "STATUS_UPDATED",
@@ -336,7 +353,6 @@ export class ShipmentService {
 
     const currentIndex = JOURNEY_STAGES.indexOf(shipment.status);
     if (currentIndex === -1 || currentIndex >= JOURNEY_STAGES.length - 1) {
-      // Already delivered or cancelled
       return shipment;
     }
 

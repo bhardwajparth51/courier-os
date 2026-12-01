@@ -1,21 +1,40 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { Header } from "@/components/Header";
-import { Search, MapPin, Package, CheckCircle2, Clock, Truck } from "lucide-react";
+import { Search } from "lucide-react";
 
-export default function CustomerTrackPage() {
+interface TrackingEventItem {
+  id: string;
+  status: string;
+  location: string;
+  description: string;
+  timestamp: string;
+}
+
+interface TrackedShipment {
+  awbNumber: string;
+  status: string;
+  senderCity: string;
+  receiverName: string;
+  receiverCity: string;
+  expectedDelivery?: string | null;
+  branch?: { name: string } | null;
+  trackingEvents: TrackingEventItem[];
+}
+
+function CustomerTrackContent() {
   const searchParams = useSearchParams();
   const initialAwb = searchParams.get("awb") || "";
 
   const [awbInput, setAwbInput] = useState(initialAwb);
-  const [shipment, setShipment] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
+  const [shipment, setShipment] = useState<TrackedShipment | null>(null);
+  const [loading, setLoading] = useState(Boolean(initialAwb));
   const [error, setError] = useState("");
 
   const handleTrack = async (awbToTrack: string) => {
-    if (!awbToTrack) return;
+    if (!awbToTrack.trim()) return;
     setLoading(true);
     setError("");
     setShipment(null);
@@ -26,17 +45,36 @@ export default function CustomerTrackPage() {
       if (!res.ok) throw new Error(data.error || "Shipment not found");
 
       setShipment(data.shipment);
-    } catch (err: any) {
-      setError(err.message || "Could not fetch tracking status");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not fetch tracking status");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (initialAwb) {
-      handleTrack(initialAwb);
-    }
+    if (!initialAwb.trim()) return;
+    let cancelled = false;
+    fetch(`/api/tracking/${encodeURIComponent(initialAwb.trim())}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Shipment not found");
+        if (!cancelled) {
+          setShipment(data.shipment);
+          setError("");
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Could not fetch tracking status");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [initialAwb]);
 
   return (
@@ -44,7 +82,6 @@ export default function CustomerTrackPage() {
       <Header title="Track Your Parcel" subtitle="Enter your 12-character DTDC AWB consignment number" />
 
       <div className="page-container" style={{ maxWidth: 800 }}>
-
         {/* Search Card */}
         <div className="card" style={{ padding: 24, marginBottom: 24 }}>
           <form
@@ -55,8 +92,17 @@ export default function CustomerTrackPage() {
             style={{ display: "flex", gap: 12 }}
           >
             <div style={{ position: "relative", flex: 1 }}>
-              <Search size={18} color="var(--text-muted)" style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }} />
+              <label htmlFor="awb-input" className="sr-only">
+                Consignment AWB Number
+              </label>
+              <Search
+                size={18}
+                aria-hidden="true"
+                color="var(--text-muted)"
+                style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)" }}
+              />
               <input
+                id="awb-input"
                 type="text"
                 className="input"
                 placeholder="e.g. DTDC17718277"
@@ -71,7 +117,18 @@ export default function CustomerTrackPage() {
           </form>
 
           {error && (
-            <div style={{ padding: 12, background: "#FEE2E2", color: "#DC2626", borderRadius: 8, fontSize: 13, marginTop: 16 }}>
+            <div
+              role="alert"
+              style={{
+                padding: 12,
+                background: "#FEE2E2",
+                color: "#991B1B",
+                borderRadius: 8,
+                fontSize: 13,
+                marginTop: 16,
+                fontWeight: 500,
+              }}
+            >
               {error}
             </div>
           )}
@@ -80,12 +137,22 @@ export default function CustomerTrackPage() {
         {/* Tracking Details Display */}
         {shipment && (
           <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-
             {/* Shipment Summary Card */}
             <div className="card" style={{ padding: 24 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "1px solid var(--border)", paddingBottom: 16, marginBottom: 16 }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  borderBottom: "1px solid var(--border)",
+                  paddingBottom: 16,
+                  marginBottom: 16,
+                }}
+              >
                 <div>
-                  <span style={{ fontSize: 11, color: "var(--text-muted)", textTransform: "uppercase" }}>CONSIGNMENT NUMBER</span>
+                  <span style={{ fontSize: 11, color: "var(--text-muted)", textTransform: "uppercase" }}>
+                    CONSIGNMENT NUMBER
+                  </span>
                   <div style={{ fontSize: 20, fontFamily: "monospace", fontWeight: 800, color: "var(--brand-red)" }}>
                     {shipment.awbNumber}
                   </div>
@@ -94,9 +161,18 @@ export default function CustomerTrackPage() {
                   </div>
                 </div>
                 <div style={{ textAlign: "right" }}>
-                  <span className="badge badge-green" style={{ fontSize: 12 }}>{shipment.status}</span>
+                  <span className="badge badge-green" style={{ fontSize: 12 }}>
+                    {shipment.status}
+                  </span>
                   <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 6 }}>
-                    Expected: {shipment.expectedDelivery ? new Date(shipment.expectedDelivery).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "N/A"}
+                    Expected:{" "}
+                    {shipment.expectedDelivery
+                      ? new Date(shipment.expectedDelivery).toLocaleDateString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })
+                      : "N/A"}
                   </div>
                 </div>
               </div>
@@ -116,17 +192,30 @@ export default function CustomerTrackPage() {
 
             {/* 10-Stage Vertical Timeline */}
             <div className="card" style={{ padding: 28 }}>
-              <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 20 }}>Parcel Journey Timeline</h3>
+              <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 20 }}>Parcel Journey Timeline</h2>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 20, position: "relative", paddingLeft: 24 }}>
-                <div style={{ position: "absolute", left: 7, top: 8, bottom: 8, width: 2, background: "var(--border)" }} />
+                <div
+                  aria-hidden="true"
+                  style={{ position: "absolute", left: 7, top: 8, bottom: 8, width: 2, background: "var(--border)" }}
+                />
 
-                {shipment.trackingEvents.map((ev: any) => (
+                {shipment.trackingEvents.map((ev) => (
                   <div key={ev.id} style={{ position: "relative" }}>
-                    <div style={{
-                      position: "absolute", left: -24, top: 4, width: 14, height: 14, borderRadius: "50%",
-                      background: ev.status === "DELIVERED" ? "#10B981" : "var(--brand-red)", border: "3px solid white", boxShadow: "0 0 0 1px var(--border)",
-                    }} />
+                    <div
+                      aria-hidden="true"
+                      style={{
+                        position: "absolute",
+                        left: -24,
+                        top: 4,
+                        width: 14,
+                        height: 14,
+                        borderRadius: "50%",
+                        background: ev.status === "DELIVERED" ? "#10B981" : "var(--brand-red)",
+                        border: "3px solid white",
+                        boxShadow: "0 0 0 1px var(--border)",
+                      }}
+                    />
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                       <div>
                         <div style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>
@@ -135,18 +224,29 @@ export default function CustomerTrackPage() {
                         <p style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 2 }}>{ev.description}</p>
                       </div>
                       <span style={{ fontSize: 11.5, fontFamily: "monospace", color: "var(--text-muted)" }}>
-                        {new Date(ev.timestamp).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}
+                        {new Date(ev.timestamp).toLocaleTimeString("en-IN", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          day: "numeric",
+                          month: "short",
+                        })}
                       </span>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
-
           </div>
         )}
-
       </div>
     </div>
+  );
+}
+
+export default function CustomerTrackPage() {
+  return (
+    <Suspense fallback={<div className="page-container">Loading tracker...</div>}>
+      <CustomerTrackContent />
+    </Suspense>
   );
 }

@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Printer, X, Download } from "lucide-react";
+import { Printer, X } from "lucide-react";
 
 interface GSTInvoiceProps {
   shipment: {
@@ -27,10 +27,10 @@ interface GSTInvoiceProps {
     createdAt: Date | string;
     branch?: {
       name: string;
-      address: string;
+      address?: string;
       city: string;
-      state: string;
-      pincode: string;
+      state?: string;
+      pincode?: string;
       phone: string;
       email?: string | null;
       settings?: { gstNumber?: string; franchiseCode?: string } | null;
@@ -49,56 +49,100 @@ interface GSTInvoiceProps {
 export function GSTInvoice({ shipment, onClose }: GSTInvoiceProps) {
   const printRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (!onClose) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   const handlePrint = () => {
     window.print();
   };
 
   const invoiceNum = shipment.invoice?.invoiceNumber ?? `INV-2026-${shipment.awbNumber.slice(-4)}`;
   const issueDateStr = new Date(shipment.invoice?.issuedAt ?? shipment.createdAt).toLocaleDateString("en-IN", {
-    day: "numeric", month: "long", year: "numeric",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
   });
 
   const subtotal = shipment.invoice?.amount ?? Math.round(shipment.totalAmount / 1.18);
-  const gstTax = shipment.invoice?.tax ?? (shipment.totalAmount - subtotal);
+  const gstTax = shipment.invoice?.tax ?? shipment.totalAmount - subtotal;
   const cgst = Math.round(gstTax / 2);
   const sgst = gstTax - cgst;
 
-  const trackingUrl = typeof window !== "undefined"
-    ? `${window.location.origin}/customer/track?awb=${shipment.awbNumber}`
-    : `http://localhost:3001/customer/track?awb=${shipment.awbNumber}`;
+  const trackingUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/customer/track?awb=${shipment.awbNumber}`
+      : `http://localhost:3001/customer/track?awb=${shipment.awbNumber}`;
 
   return (
-    <div style={{
-      position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(4px)",
-      zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
-    }}>
-      <div style={{
-        background: "white", borderRadius: 16, width: "100%", maxWidth: 680,
-        boxShadow: "0 20px 25px -5px rgba(0,0,0,0.2)", display: "flex", flexDirection: "column",
-        maxHeight: "94vh", overflow: "hidden",
-      }}>
-
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="gst-invoice-dialog-title"
+      style={{
+        position: "fixed",
+        inset: 0,
+        background: "rgba(0,0,0,0.6)",
+        backdropFilter: "blur(4px)",
+        zIndex: 100,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
+      <div
+        style={{
+          background: "white",
+          borderRadius: 16,
+          width: "100%",
+          maxWidth: 680,
+          boxShadow: "0 20px 25px -5px rgba(0,0,0,0.2)",
+          display: "flex",
+          flexDirection: "column",
+          maxHeight: "94vh",
+          overflow: "hidden",
+        }}
+      >
         {/* Modal Controls */}
-        <div className="no-print" style={{
-          padding: "14px 22px", borderBottom: "1px solid #E5E7EB", display: "flex",
-          alignItems: "center", justifyContent: "space-between", background: "#FAFAFA",
-        }}>
+        <div
+          className="no-print"
+          style={{
+            padding: "14px 22px",
+            borderBottom: "1px solid #E5E7EB",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            background: "#FAFAFA",
+          }}
+        >
           <div>
-            <span style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>
+            <h2 id="gst-invoice-dialog-title" style={{ fontSize: 14, fontWeight: 700, color: "#111827" }}>
               Official Tax Invoice
-            </span>
-            <span style={{ fontSize: 11, color: "#6B7280", display: "block" }}>
+            </h2>
+            <span style={{ fontSize: 11, color: "#475569", display: "block" }}>
               {invoiceNum} · AWB: {shipment.awbNumber}
             </span>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" onClick={handlePrint} className="btn btn-primary btn-sm" style={{ gap: 6 }}>
-              <Printer size={14} />
+              <Printer size={14} aria-hidden="true" />
               Print / PDF
             </button>
             {onClose && (
-              <button type="button" onClick={onClose} className="btn btn-ghost btn-sm" style={{ padding: 6 }}>
-                <X size={18} />
+              <button
+                type="button"
+                aria-label="Close tax invoice modal"
+                onClick={onClose}
+                className="btn btn-ghost btn-sm"
+                style={{ padding: 6 }}
+              >
+                <X size={18} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -117,13 +161,15 @@ export function GSTInvoice({ shipment, onClose }: GSTInvoiceProps) {
             }}
           >
             {/* Header: Franchise Info & Invoice Metadata */}
-            <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "2px solid #E31E24", paddingBottom: 16, marginBottom: 20 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "2px solid #B91C1C", paddingBottom: 16, marginBottom: 20 }}>
               <div>
-                <div style={{ fontFamily: "Outfit, sans-serif", fontSize: 20, fontWeight: 800, color: "#E31E24" }}>
+                <div style={{ fontFamily: "Outfit, sans-serif", fontSize: 20, fontWeight: 800, color: "#B91C1C" }}>
                   {shipment.branch?.name ?? "DTDC Pankaj Agencies"}
                 </div>
                 <div style={{ fontSize: 11.5, color: "#4B5563", marginTop: 4 }}>
-                  {shipment.branch?.address ?? "Shop 12, Ground Floor, Station Road"}, {shipment.branch?.city ?? "Pune"}, {shipment.branch?.state ?? "Maharashtra"} – {shipment.branch?.pincode ?? "411001"}<br />
+                  {shipment.branch?.address ?? "Shop 12, Ground Floor, Station Road"}, {shipment.branch?.city ?? "Pune"},{" "}
+                  {shipment.branch?.state ?? "Maharashtra"} – {shipment.branch?.pincode ?? "411001"}
+                  <br />
                   Ph: {shipment.branch?.phone ?? "+91 98220 12345"} · Email: {shipment.branch?.email ?? "pune.branch@dtdc.demo"}
                 </div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: "#111827", marginTop: 6 }}>
@@ -133,22 +179,24 @@ export function GSTInvoice({ shipment, onClose }: GSTInvoiceProps) {
 
               <div style={{ textAlign: "right" }}>
                 <div style={{ fontSize: 18, fontWeight: 800, color: "#111827" }}>TAX INVOICE</div>
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#E31E24", marginTop: 2 }}>{invoiceNum}</div>
-                <div style={{ fontSize: 11, color: "#6B7280", marginTop: 4 }}>Date: {issueDateStr}</div>
-                <div style={{ fontSize: 11, color: "#6B7280" }}>AWB: {shipment.awbNumber}</div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "#B91C1C", marginTop: 2 }}>{invoiceNum}</div>
+                <div style={{ fontSize: 11, color: "#475569", marginTop: 4 }}>Date: {issueDateStr}</div>
+                <div style={{ fontSize: 11, color: "#475569" }}>AWB: {shipment.awbNumber}</div>
               </div>
             </div>
 
             {/* Billed To / Shipped To Grid */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 20, padding: 12, background: "#F9FAFB", borderRadius: 8, border: "1px solid #E5E7EB" }}>
               <div>
-                <div style={{ fontSize: 10, fontWeight: 800, color: "#6B7280", textTransform: "uppercase", marginBottom: 4 }}>BILLED TO (SENDER):</div>
+                <div style={{ fontSize: 10, fontWeight: 800, color: "#475569", textTransform: "uppercase", marginBottom: 4 }}>BILLED TO (SENDER):</div>
                 <div style={{ fontWeight: 700, fontSize: 13.5 }}>{shipment.senderName}</div>
                 <div style={{ fontSize: 11.5, color: "#4B5563" }}>Ph: {shipment.senderPhone}</div>
-                <div style={{ fontSize: 11.5, color: "#4B5563" }}>{shipment.senderAddress}, {shipment.senderCity}, {shipment.senderState} - {shipment.senderPincode}</div>
+                <div style={{ fontSize: 11.5, color: "#4B5563" }}>
+                  {shipment.senderAddress}, {shipment.senderCity}, {shipment.senderState} - {shipment.senderPincode}
+                </div>
               </div>
               <div>
-                <div style={{ fontSize: 10, fontWeight: 800, color: "#6B7280", textTransform: "uppercase", marginBottom: 4 }}>CONSIGNEE (RECEIVER):</div>
+                <div style={{ fontSize: 10, fontWeight: 800, color: "#475569", textTransform: "uppercase", marginBottom: 4 }}>CONSIGNEE (RECEIVER):</div>
                 <div style={{ fontWeight: 700, fontSize: 13.5 }}>{shipment.receiverName}</div>
                 <div style={{ fontSize: 11.5, color: "#4B5563" }}>Ph: {shipment.receiverPhone}</div>
                 <div style={{ fontSize: 11.5, color: "#4B5563" }}>Destination: {shipment.receiverCity}</div>
@@ -168,8 +216,9 @@ export function GSTInvoice({ shipment, onClose }: GSTInvoiceProps) {
               <tbody>
                 <tr style={{ borderBottom: "1px solid #E5E7EB" }}>
                   <td style={{ padding: "10px 12px" }}>
-                    <strong>Freight & Logistics Service</strong><br />
-                    <span style={{ fontSize: 11, color: "#6B7280" }}>Courier transportation charge</span>
+                    <strong>Freight & Logistics Service</strong>
+                    <br />
+                    <span style={{ fontSize: 11, color: "#475569" }}>Courier transportation charge</span>
                   </td>
                   <td style={{ padding: "10px 12px", textAlign: "center" }}>{shipment.serviceType}</td>
                   <td style={{ padding: "10px 12px", textAlign: "center" }}>{shipment.weight} kg</td>
@@ -177,13 +226,17 @@ export function GSTInvoice({ shipment, onClose }: GSTInvoiceProps) {
                 </tr>
                 {shipment.insuranceCharge > 0 && (
                   <tr style={{ borderBottom: "1px solid #E5E7EB" }}>
-                    <td style={{ padding: "10px 12px" }} colSpan={3}>Declared Value Insurance Cover</td>
+                    <td style={{ padding: "10px 12px" }} colSpan={3}>
+                      Declared Value Insurance Cover
+                    </td>
                     <td style={{ padding: "10px 12px", textAlign: "right" }}>₹{shipment.insuranceCharge}</td>
                   </tr>
                 )}
                 {shipment.paymentMethod === "COD" && (
                   <tr style={{ borderBottom: "1px solid #E5E7EB" }}>
-                    <td style={{ padding: "10px 12px" }} colSpan={3}>COD Cash Collection Handling Fee</td>
+                    <td style={{ padding: "10px 12px" }} colSpan={3}>
+                      COD Cash Collection Handling Fee
+                    </td>
                     <td style={{ padding: "10px 12px", textAlign: "right" }}>₹30</td>
                   </tr>
                 )}
@@ -192,18 +245,16 @@ export function GSTInvoice({ shipment, onClose }: GSTInvoiceProps) {
 
             {/* Calculations Breakdown Grid */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, alignItems: "flex-start", marginBottom: 24 }}>
-              {/* Left: QR Verification & Terms */}
               <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
                 <QRCodeSVG value={trackingUrl} size={76} />
                 <div>
                   <div style={{ fontSize: 11, fontWeight: 700, color: "#111827" }}>Scan to Verify & Track</div>
-                  <div style={{ fontSize: 10, color: "#6B7280", marginTop: 2 }}>
+                  <div style={{ fontSize: 10, color: "#475569", marginTop: 2 }}>
                     This is a computer-generated tax invoice issued by DTDC Authorized Franchise Outlet.
                   </div>
                 </div>
               </div>
 
-              {/* Right: Tax Breakdown Totals */}
               <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 12, background: "#F9FAFB", borderRadius: 8 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
                   <span>Taxable Subtotal:</span>
@@ -218,24 +269,22 @@ export function GSTInvoice({ shipment, onClose }: GSTInvoiceProps) {
                   <span>₹{sgst.toLocaleString("en-IN")}</span>
                 </div>
                 <div style={{ height: 1, background: "#D1D5DB", margin: "4px 0" }} />
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 800, color: "#E31E24" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, fontWeight: 800, color: "#B91C1C" }}>
                   <span>Grand Total:</span>
                   <span>₹{shipment.totalAmount.toLocaleString("en-IN")}</span>
                 </div>
-                <div style={{ fontSize: 11, color: "#16A34A", fontWeight: 600, textAlign: "right" }}>
+                <div style={{ fontSize: 11, color: "#15803D", fontWeight: 600, textAlign: "right" }}>
                   Status: {shipment.paymentMethod === "COD" ? "COD Pending" : "Paid via " + shipment.paymentMethod}
                 </div>
               </div>
             </div>
 
             {/* Footer */}
-            <div style={{ textAlign: "center", fontSize: 10.5, color: "#9CA3AF", borderTop: "1px solid #E5E7EB", paddingTop: 10 }}>
+            <div style={{ textAlign: "center", fontSize: 10.5, color: "#475569", borderTop: "1px solid #E5E7EB", paddingTop: 10 }}>
               Thank you for choosing DTDC Courier Services. Terms & Conditions apply.
             </div>
-
           </div>
         </div>
-
       </div>
 
       <style jsx global>{`

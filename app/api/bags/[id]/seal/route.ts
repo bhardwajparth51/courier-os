@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { DispatchService } from "@/lib/services/dispatch.service";
+import { requirePermission } from "@/lib/auth-guard";
 
 // POST /api/bags/[id]/seal — Seal & Lock Bag + Generate Manifest
 export async function POST(
@@ -8,8 +8,8 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const guard = await requirePermission("dispatch", "write");
+    if (!guard.ok) return guard.response;
 
     const { id } = await params;
     const body = await req.json();
@@ -21,11 +21,12 @@ export async function POST(
     const result = await DispatchService.sealAndLockBag(
       id,
       body.sealNumber,
-      session.user.name || "Operator"
+      guard.session.user.name || guard.session.user.email || "Operator"
     );
 
     return NextResponse.json({ success: true, ...result });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to seal bag";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

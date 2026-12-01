@@ -17,11 +17,11 @@ export function GSTDashboard() {
   }, []);
 
   const handleExportCSV = () => {
-    const headers = ["Date,Reference,Party,Type,Taxable Value,CGST,SGST,Total GST\n"];
+    const header = "Date,Reference,Party,Type,Taxable Value,CGST,SGST,Total GST\n";
     const rows = ledger.map((row) =>
       `${new Date(row.date).toLocaleDateString()},${row.reference},${row.party},${row.type},${row.taxableValue},${row.cgst},${row.sgst},${row.totalGst}`
     );
-    const blob = new Blob([headers.concat(rows.join("\n"))], { type: "text/csv" });
+    const blob = new Blob([header + rows.join("\n")], { type: "text/csv" });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;

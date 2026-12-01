@@ -1,18 +1,21 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ShipmentService } from "@/lib/services/shipment.service";
-import { getDemoShipmentDetail } from "@/lib/demoData";
+import { requirePermission, requireSession } from "@/lib/auth-guard";
 
 // GET /api/shipments/[id] — Fetch full shipment graph
 export async function GET(
-  req: Request,
+  _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const authRes = await requireSession();
+    if (!authRes.ok) return authRes.response;
+
+    const { session } = authRes;
+    if (session.user.role !== "CUSTOMER") {
+      const perm = await requirePermission("bookings", "read");
+      if (!perm.ok) return perm.response;
     }
 
     const { id } = await params;
@@ -43,42 +46,45 @@ export async function GET(
       return NextResponse.json({ error: "Shipment not found" }, { status: 404 });
     }
 
-    // Fetch related Activity Logs for audit tab
+    if (session.user.role === "CUSTOMER" && shipment.customer?.userId !== session.user.id) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const activityLogs = await prisma.activityLog.findMany({
       where: { entity: "Shipment", entityId: shipment.id },
       orderBy: { performedAt: "desc" },
     });
 
     return NextResponse.json({ shipment, activityLogs });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("API Error GET /api/shipments/[id]:", error);
-    const { id } = await params;
-    return NextResponse.json({ shipment: getDemoShipmentDetail(id), activityLogs: [] });
+    const message = error instanceof Error ? error.message : "Failed to fetch shipment";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
-// DELETE /api/shipments/[id] — Soft Cancel Shipment
+// DELETE /api/shipments/[id] — Soft Cancel Shipment (Non-customer authorized roles only)
 export async function DELETE(
-  req: Request,
+  _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const guard = await requirePermission("bookings", "delete");
+    if (!guard.ok) return guard.response;
 
     const { id } = await params;
 
     const cancelled = await ShipmentService.cancelShipment(
       id,
       "Cancelled by user via API",
-      session.user.name || "Operator"
+      guard.session.user.name || guard.session.user.email || "Operator"
     );
 
     return NextResponse.json({ success: true, shipment: cancelled });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("API Error DELETE /api/shipments/[id]:", error);
-    return NextResponse.json({ error: error.message || "Failed to cancel shipment" }, { status: 400 });
+    const message = error instanceof Error ? error.message : "Failed to cancel shipment";
+    const status = message.toLowerCase().includes("not found") ? 404 : 400;
+    return NextResponse.json({ error: message }, { status });
   }
 }

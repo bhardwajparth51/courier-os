@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { Role as PrismaRole } from "@prisma/client";
 import NotificationBell from "@/components/NotificationBell";
 import {
   Package,
@@ -11,24 +12,16 @@ import {
   PackageSearch,
   ClipboardList,
   Users,
-  Truck,
-  BarChart3,
-  FileText,
   Archive,
   Settings,
   LogOut,
   ScanBarcode,
   CreditCard,
   MapPin,
-  History,
   Receipt,
   BookOpen,
   UserCog,
   Landmark,
-  TrendingUp,
-  Lightbulb,
-  Send,
-  CheckCircle2,
   Wallet,
   Menu,
   X,
@@ -36,8 +29,7 @@ import {
   Activity,
 } from "lucide-react";
 
-
-type Role = "OWNER" | "EMPLOYEE" | "CUSTOMER";
+type PortalGroup = "OWNER" | "EMPLOYEE" | "CUSTOMER";
 
 interface NavItem {
   label: string;
@@ -50,7 +42,7 @@ interface NavSection {
   items: NavItem[];
 }
 
-const NAV_CONFIG: Record<Role, NavSection[]> = {
+const NAV_CONFIG: Record<PortalGroup, NavSection[]> = {
   OWNER: [
     {
       section: "Overview & Operations",
@@ -67,10 +59,10 @@ const NAV_CONFIG: Record<Role, NavSection[]> = {
         { label: "Finance & Accounts", href: "/owner/finance", icon: Landmark },
         { label: "Master Data", href: "/owner/master-data", icon: Archive },
         { label: "Rate Card", href: "/owner/rates", icon: CreditCard },
-        { label: "Staff & Operations",  href: "/owner/employees",    icon: UserCog },
-        { label: "Import & Export",      href: "/owner/import-export", icon: ArrowDownUp },
-        { label: "System Health",         href: "/owner/system-health", icon: Activity },
-        { label: "Settings",              href: "/owner/settings",      icon: Settings },
+        { label: "Staff & Operations", href: "/owner/employees", icon: UserCog },
+        { label: "Import & Export", href: "/owner/import-export", icon: ArrowDownUp },
+        { label: "System Health", href: "/owner/system-health", icon: Activity },
+        { label: "Settings", href: "/owner/settings", icon: Settings },
       ],
     },
   ],
@@ -115,39 +107,60 @@ const NAV_CONFIG: Record<Role, NavSection[]> = {
 };
 
 interface SidebarProps {
-  role: Role;
+  role: PrismaRole | PortalGroup;
   userName?: string | null;
   userEmail?: string | null;
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  OWNER: "Franchise Owner",
+  MANAGER: "Branch Manager",
+  COUNTER_STAFF: "Counter Staff",
+  DELIVERY_STAFF: "Delivery Staff",
+  ACCOUNTS: "Accounts",
+  READ_ONLY: "Read Only",
+  EMPLOYEE: "Staff",
+  CUSTOMER: "Customer",
+};
+
+function getPortalGroup(role: PrismaRole | PortalGroup): PortalGroup {
+  if (role === "OWNER") return "OWNER";
+  if (role === "CUSTOMER") return "CUSTOMER";
+  return "EMPLOYEE";
+}
+
 export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
   const pathname = usePathname();
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [openPath, setOpenPath] = useState<string | null>(null);
+  const mobileOpen = openPath === pathname;
 
-  // Close mobile sidebar on route change
+  // Close mobile sidebar on Escape key
   useEffect(() => {
-    setMobileOpen(false);
-  }, [pathname]);
+    if (!mobileOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpenPath(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileOpen]);
 
-  const roleLabel: Record<Role, string> = {
-    OWNER: "Franchise Owner",
-    EMPLOYEE: "Staff",
-    CUSTOMER: "Customer",
+  const portalGroup = getPortalGroup(role);
+
+  const roleColor: Record<PortalGroup, string> = {
+    OWNER: "#B91C1C",
+    EMPLOYEE: "#1D4ED8",
+    CUSTOMER: "#15803D",
   };
 
-  const roleColor: Record<Role, string> = {
-    OWNER: "#E31E24",
-    EMPLOYEE: "#2563EB",
-    CUSTOMER: "#16A34A",
-  };
-
-  const roleColorBg: Record<Role, string> = {
+  const roleColorBg: Record<PortalGroup, string> = {
     OWNER: "#FFEBEE",
     EMPLOYEE: "#DBEAFE",
     CUSTOMER: "#DCFCE7",
   };
 
-  const sections = NAV_CONFIG[role];
+  const sections = NAV_CONFIG[portalGroup];
 
   return (
     <>
@@ -155,17 +168,18 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
       <div className="mobile-header">
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <div
+            aria-hidden="true"
             style={{
               width: 30,
               height: 30,
-              background: "#E31E24",
+              background: "#B91C1C",
               borderRadius: 8,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
             }}
           >
-            <Package size={16} color="white" />
+            <Package size={16} color="white" aria-hidden="true" />
           </div>
           <span style={{ fontFamily: "Outfit, sans-serif", fontSize: 16, fontWeight: 700, color: "#111827" }}>
             CourierOS
@@ -173,12 +187,14 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
         </div>
         <button
           type="button"
-          onClick={() => setMobileOpen(!mobileOpen)}
+          onClick={() => setOpenPath(mobileOpen ? null : pathname)}
           className="btn btn-ghost btn-sm"
           style={{ padding: 6 }}
-          aria-label="Toggle Navigation Menu"
+          aria-label="Toggle navigation menu"
+          aria-expanded={mobileOpen}
+          aria-controls="sidebar-navigation"
         >
-          {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+          {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
         </button>
       </div>
 
@@ -186,12 +202,13 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
       {mobileOpen && (
         <div
           className="sidebar-overlay"
-          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+          onClick={() => setOpenPath(null)}
         />
       )}
 
       {/* Sidebar Drawer / Fixed Panel */}
-      <aside className={`sidebar ${mobileOpen ? "mobile-open" : ""}`}>
+      <aside id="sidebar-navigation" className={`sidebar ${mobileOpen ? "mobile-open" : ""}`} aria-label="Primary sidebar">
         {/* Logo */}
         <div
           style={{
@@ -204,10 +221,11 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <div
+              aria-hidden="true"
               style={{
                 width: 32,
                 height: 32,
-                background: "#EA580C",
+                background: "#C2410C",
                 borderRadius: 10,
                 display: "flex",
                 alignItems: "center",
@@ -215,7 +233,7 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
                 flexShrink: 0,
               }}
             >
-              <Package size={17} color="white" />
+              <Package size={17} color="white" aria-hidden="true" />
             </div>
             <div>
               <div
@@ -229,7 +247,7 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
               >
                 CourierOS
               </div>
-              <div style={{ fontSize: 10.5, color: "#9CA3AF", lineHeight: 1.2 }}>
+              <div style={{ fontSize: 10.5, color: "#475569", lineHeight: 1.2 }}>
                 DTDC Franchise
               </div>
             </div>
@@ -238,14 +256,15 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
           <button
             type="button"
             className="mobile-close-btn"
-            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+            onClick={() => setOpenPath(null)}
           >
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
         {/* Nav Links */}
-        <nav style={{ flex: 1, overflowY: "auto", padding: "10px 10px" }}>
+        <nav aria-label="Main navigation" style={{ flex: 1, overflowY: "auto", padding: "10px 10px" }}>
           {sections.map((group, gi) => (
             <div key={gi} style={{ marginBottom: 4 }}>
               {group.section && (
@@ -255,15 +274,16 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
                 const Icon = item.icon;
                 const isActive =
                   pathname === item.href ||
-                  (item.href !== `/${role.toLowerCase()}/dashboard` &&
+                  (item.href !== `/${portalGroup.toLowerCase()}/dashboard` &&
                     pathname.startsWith(item.href));
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={isActive ? "page" : undefined}
                     className={`nav-item${isActive ? " active" : ""}`}
                   >
-                    <Icon size={16} />
+                    <Icon size={16} aria-hidden="true" />
                     {item.label}
                   </Link>
                 );
@@ -286,27 +306,28 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
               alignItems: "center",
               gap: 5,
               padding: "3px 8px",
-              background: roleColorBg[role],
+              background: roleColorBg[portalGroup],
               borderRadius: 99,
               marginBottom: 10,
             }}
           >
             <div
+              aria-hidden="true"
               style={{
                 width: 6,
                 height: 6,
                 borderRadius: "50%",
-                background: roleColor[role],
+                background: roleColor[portalGroup],
               }}
             />
             <span
               style={{
                 fontSize: 11,
                 fontWeight: 600,
-                color: roleColor[role],
+                color: roleColor[portalGroup],
               }}
             >
-              {roleLabel[role]}
+              {ROLE_LABELS[role] ?? "Staff"}
             </span>
           </div>
 
@@ -320,6 +341,7 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
             }}
           >
             <div
+              aria-hidden="true"
               style={{
                 width: 32,
                 height: 32,
@@ -352,7 +374,7 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
               <div
                 style={{
                   fontSize: 11.5,
-                  color: "#9CA3AF",
+                  color: "#475569",
                   overflow: "hidden",
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
@@ -364,13 +386,13 @@ export default function Sidebar({ role, userName, userEmail }: SidebarProps) {
             <NotificationBell />
           </div>
 
-
           <button
+            type="button"
             onClick={() => signOut({ callbackUrl: "/login" })}
             className="btn btn-ghost btn-sm"
-            style={{ width: "100%", justifyContent: "flex-start", gap: 8, color: "#6B7280" }}
+            style={{ width: "100%", justifyContent: "flex-start", gap: 8, color: "#475569" }}
           >
-            <LogOut size={14} />
+            <LogOut size={14} aria-hidden="true" />
             Sign out
           </button>
         </div>

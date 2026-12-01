@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { DeliveryService } from "@/lib/services/delivery.service";
+import { requirePermission } from "@/lib/auth-guard";
 
 // POST /api/deliveries/[id]/failed — Record failed delivery attempt (Retry vs RTO)
 export async function POST(
@@ -8,8 +8,8 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const guard = await requirePermission("dispatch", "write");
+    if (!guard.ok) return guard.response;
 
     const { id } = await params;
     const body = await req.json();
@@ -19,11 +19,12 @@ export async function POST(
       reason: body.reason,
       action: body.action || "RETRY_TOMORROW",
       remarks: body.remarks,
-      performedBy: session.user.name || "Delivery Executive",
+      performedBy: guard.session.user.name || guard.session.user.email || "Delivery Executive",
     });
 
     return NextResponse.json({ success: true, failed });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 400 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to record failed delivery";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

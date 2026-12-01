@@ -237,7 +237,7 @@ export class FinanceService {
       if (this.demoSession) {
         if (!this.demoSession.transactions) this.demoSession.transactions = [];
         this.demoSession.transactions.unshift(newTx);
-        let adjustment = data.type === "INCOME" ? Number(data.amount) : -Number(data.amount);
+        const adjustment = data.type === "INCOME" ? Number(data.amount) : -Number(data.amount);
         this.demoSession.expectedClosing = (this.demoSession.expectedClosing || 5000) + adjustment;
       }
       return newTx;

@@ -1,35 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { calculateFreight } from "@/lib/services/rate-engine.service";
+import { requireSession } from "@/lib/auth-guard";
+import { calculateRateSchema, validationErrorResponse } from "@/lib/validation";
 
 // POST /api/rates/calculate
-// Body: { originPincode, destPincode, serviceCode, weightGrams,
-//         declaredValue?, codAmount?, packagingTypeId?, isODA?, hasInsurance? }
 export async function POST(req: NextRequest) {
+  const guard = await requireSession();
+  if (!guard.ok) return guard.response;
+
+  let rawBody: unknown;
   try {
-    const body = await req.json();
-    const { originPincode, destPincode, serviceCode, weightGrams } = body;
+    rawBody = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
 
-    if (!originPincode || !destPincode || !serviceCode || !weightGrams) {
-      return NextResponse.json(
-        { error: "originPincode, destPincode, serviceCode, and weightGrams are required" },
-        { status: 400 }
-      );
-    }
+  const parsed = calculateRateSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return validationErrorResponse(parsed.error);
+  }
 
-    const quote = await calculateFreight({
-      originPincode: String(originPincode),
-      destPincode: String(destPincode),
-      serviceCode: String(serviceCode).toUpperCase(),
-      weightGrams: Number(weightGrams),
-      declaredValue: body.declaredValue ? Number(body.declaredValue) : 0,
-      codAmount: body.codAmount ? Number(body.codAmount) : 0,
-      packagingTypeId: body.packagingTypeId ?? undefined,
-      isODA: body.isODA === true,
-      hasInsurance: body.hasInsurance === true,
-    });
-
+  try {
+    const quote = await calculateFreight(parsed.data);
     return NextResponse.json({ quote });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Failed to calculate freight";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

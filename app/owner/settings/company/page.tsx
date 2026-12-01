@@ -7,7 +7,21 @@ import {
   Building2, Bell, ShieldCheck, FileText, CheckCircle2, Save,
 } from "lucide-react";
 
-const SETTING_GROUPS = [
+interface SettingField {
+  key: string;
+  label: string;
+  placeholder: string;
+  hint?: string;
+}
+
+interface SettingGroup {
+  title: string;
+  desc: string;
+  fields: SettingField[];
+  sensitive?: SettingField[];
+}
+
+const SETTING_GROUPS: SettingGroup[] = [
   {
     title: "Branch Profile",
     desc: "Basic identification info displayed on customer invoices, consignment labels, and waybills.",

@@ -108,7 +108,7 @@ export function RevenueChart({ data7d, data30d, data90d }: RevenueChartProps) {
           <YAxis tick={{ fontSize: 11, fill: "#9CA3AF" }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`} />
           <Tooltip
             contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid #E5E7EB", boxShadow: "0 4px 12px rgba(0,0,0,0.08)" }}
-            formatter={(v: number) => [`₹${v.toLocaleString("en-IN")}`, "Revenue"]}
+            formatter={(v) => [`₹${Number(v ?? 0).toLocaleString("en-IN")}`, "Revenue"]}
           />
           <Area type="monotone" dataKey="revenue" stroke="#E31E24" strokeWidth={2.5} fill="url(#rev-gradient)" dot={false} activeDot={{ r: 5, fill: "#E31E24" }} />
         </AreaChart>

@@ -1,15 +1,15 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { requirePermission } from "@/lib/auth-guard";
 
 // GET /api/customers/[id] — Full profile data graph
 export async function GET(
-  req: Request,
+  _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await auth();
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const guard = await requirePermission("customers", "read");
+    if (!guard.ok) return guard.response;
 
     const { id } = await params;
 
@@ -44,7 +44,8 @@ export async function GET(
     if (!customer) return NextResponse.json({ error: "Customer not found" }, { status: 404 });
 
     return NextResponse.json({ customer });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Failed to fetch customer";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
